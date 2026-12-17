@@ -48,14 +48,15 @@ We will use the following R packages in this tutorial:
 - `tmap`: to map access measures
 - `accessibility`: to calculate 2SFCA scores
 - `reticulate`: to run Python code from R for the RAAM calculation
+- `scales`: to rescale access measures for comparison
 
 If any of these packages are not installed, run the following code in the R console.
 
 ```{r advanced-access-install-packages, eval = FALSE}
 install.packages(
-  c("sf", "dplyr", "tmap", "accessibility", "reticulate"),
+  c("sf", "dplyr", "tmap", "accessibility", "reticulate", "scales"),
   repos = "https://cloud.r-project.org"
-  )
+)
 ```
 
 Then, load the libraries.
@@ -275,7 +276,7 @@ sum(is.na(travelTimes$cost))
 
 The duplicate check should return `0`. Travel times should be nonnegative, no greater than 90 minutes, and have no missing values.
 
-The table contains only the origin–destination pairs available in the source matrix and retained during preparation. An absent pair should not be interpreted as a zero-minute trip. We retain recorded zero-minute values, but these do not mean that every resident can reach a clinic instantly.
+We retain recorded zero-minute trips, which may occur when the origin and destination are within the same census tract. These values do not imply that every resident can reach a clinic instantly.
 
 We can also check how many demand tracts have at least one travel-time record to an OTP supply tract.
 
@@ -291,9 +292,19 @@ data.frame(
 )
 ```
 
-A tract without travel-time records has no recorded connection to an included supply tract in this prepared table. This does not establish that no provider is reachable in practice. We will distinguish missing connections from calculated access values when interpreting the results.
+Of the 3,263 census tracts in Illinois, 3,221 have at least one recorded travel-time connection to an OTP supply tract, while 42 have no recorded connections in our prepared dataset.
 
-The 90-minute limit describes the travel-time records retained in our input data. It does not set the catchment threshold for 2SFCA or the travel-cost parameter for RAAM. We will specify those separately when calculating each measure.
+Our travel-time matrix includes driving times of up to 90 minutes and is restricted to origins and destinations within Illinois. A tract may therefore have no recorded connection if the nearest included OTP facility is more than 90 minutes away or if nearby facilities are located outside the state. Other gaps in the source matrix may also contribute to missing connections.
+
+::: callout-tip
+## What do missing travel-time records mean?
+
+A missing travel-time record does not imply a travel time of zero. It indicates that no connection was recorded for that origin–destination pair within the limits of our dataset.
+
+In this example, tracts without recorded connections may receive missing access scores. Later in this chapter, we will discuss how to interpret and handle these missing values when comparing access measures.
+:::
+
+The 90-minute limit describes the travel-time records retained in our input data. We will specify the catchment threshold for 2SFCA and the travel-cost parameter for RAAM separately when calculating each measure.
 
 We now have the demand, supply, travel-time, and boundary data needed for the access calculations.
 
@@ -381,7 +392,7 @@ summary(ilAccess$sfca_10k)
 sum(is.na(ilAccess$sfca_10k))
 ```
 
-Keep missing scores as `NA`. A missing result is different from a calculated score of zero and should not automatically be replaced with zero.
+For now, we will retain missing scores as `NA` to distinguish them from calculated scores of zero. We will revisit these missing values when comparing the two access measures later in this chapter.
 
 Now map the scores using five quantile classes. These classes group tracts with calculated scores into approximately equal-sized groups.
 
@@ -415,9 +426,15 @@ tm_shape(ilAccess) +
 
 Higher scores indicate more facility supply relative to the population sharing access to that supply. A high score does not necessarily mean that a tract contains many facilities: a small number of facilities serving a smaller surrounding population can also produce a relatively high score.
 
-A calculated score of zero indicates no positive supply contribution under the selected threshold and available travel records. Grey areas have no calculated score and require checking against the input data.
+In our Illinois example, 474 census tracts have a 2SFCA score of zero. These tracts have recorded travel-time connections to OTP facilities, but none fall within the 30-minute catchment.
 
-These results reflect the facilities, population measure, and travel connections included in our Illinois example. They do not measure treatment capacity or account for cross-state access. Next, we will calculate RAAM to examine access through a model that combines travel cost and competition for resources.
+An additional 42 tracts, shown in grey, have no recorded connections to OTP supply tracts in our prepared travel-time dataset. As discussed earlier, these missing connections may reflect the 90-minute limit of the travel-time matrix or other limitations in the available data.
+
+Although both groups have no identified OTP facilities within the 30-minute catchment, the underlying reasons for their results differ. A score of zero reflects the selected catchment threshold, while a missing score reflects the absence of travel-time records in our dataset.
+
+These results describe potential access to the facilities included in our Illinois example. They do not account for treatment capacity or cross-state access.
+
+Next, we will calculate RAAM to examine how travel time and competition for resources jointly influence access.
 
 ## Calculate RAAM
 
@@ -496,7 +513,7 @@ summary(ilAccess$raam_cost)
 sum(is.na(ilAccess$raam_cost))
 ```
 
-The implementation excludes locations with nonpositive demand and does not return scores for demand locations absent from the travel table. Keep missing results as `NA`; replacing them with zero would incorrectly suggest very low access costs.
+RAAM requires positive demand and available travel-time connections to calculate access costs. We will retain missing results as `NA` for now. Because lower RAAM costs indicate better access, replacing missing values directly with zero would incorrectly suggest very favorable access.
 
 Map the RAAM costs using five quantile classes and an orange color palette. Darker shades represent higher costs and therefore poorer modeled access.
 
@@ -530,40 +547,121 @@ tm_shape(ilAccess) +
 
 Higher costs can reflect longer travel times, greater competition for available facilities, or both. Lower costs indicate a more favorable combination of these factors within the model.
 
-These results depend on our population proxy, facility counts, available travel connections, and Illinois-only study boundary. They describe modeled access rather than observed patient choices or waiting times.
+In our Illinois example, 48 census tracts have missing RAAM costs, shown in grey on the map. These missing values arise from two circumstances:
 
-Next, we will compare the spatial patterns of RAAM and 2SFCA, keeping in mind that the two measures have different scales and opposite directions of interpretation.
+- **42 tracts without recorded travel-time connections:** These are the same tracts that received missing 2SFCA scores because they have no recorded connections to OTP supply tracts in our prepared dataset.
+- **6 tracts with zero demand:** These tracts have recorded travel-time connections but are excluded from the RAAM calculation because their demand values are zero.
+
+A zero in the demand table may reflect a recorded zero or a missing population value replaced during data preparation.
+
+As with 2SFCA, these results depend on our population and supply measures, available travel connections, and study area boundaries. They describe modeled access rather than observed patient choices or waiting times.
+
+In the next section, we will rescale both measures to make their directions consistent and discuss how to handle missing values when comparing their spatial patterns.
 
 ## Compare and Interpret the Results
 
 The two maps describe access from different perspectives. 2SFCA summarizes the supply-to-demand ratios available within a selected catchment, while RAAM estimates a combined travel and congestion cost.
 
-Keep the direction of each measure in mind:
+Keep the direction of each original measure in mind:
 
 | Measure | Interpretation | Better access |
 |---|---|---|
 | 2SFCA | Resource availability relative to surrounding demand | Higher scores |
 | RAAM | Combined travel and congestion cost | Lower costs |
 
-In our maps, darker blue indicates higher 2SFCA scores, while lighter orange indicates lower RAAM costs. Compare the geographic patterns rather than matching colors between the maps.
+In our original maps, darker blue indicates higher 2SFCA scores, while lighter orange indicates lower RAAM costs. To make the spatial patterns easier to compare, we will rescale both measures so that higher values indicate better access.
 
-Place the maps side by side to compare their spatial patterns. Each map retains its own legend because the measures have different scales and directions of interpretation.
+### Check Missing Scores
+
+Before rescaling the measures, let’s examine the missing values identified in the previous sections.
+
+We can use `%in%` to check whether each census tract appears as an origin in our travel-time table.
+
+```{r advanced-access-check-score-gaps}
+ilAccess <- ilAccess %>%
+  mutate(has_trip = GEOID %in% travelTimes$origin)
+
+ilAccess %>%
+  st_drop_geometry() %>%
+  count(
+    has_trip,
+    positive_demand = demand > 0,
+    missing_2sfca = is.na(sfca_10k),
+    missing_raam = is.na(raam_cost)
+  )
+```
+
+The `has_trip` field indicates whether a tract has at least one recorded travel-time connection to an OTP supply tract.
+
+As we observed earlier, 42 tracts have positive demand but no recorded travel-time connections, while six tracts have zero demand despite having recorded connections. We will distinguish these two circumstances when rescaling the results.
+
+### Rescale the Measures for Comparison
+
+The original 2SFCA and RAAM measures have different scales and directions. Higher 2SFCA scores indicate better access, while lower RAAM costs indicate better access. To make their spatial patterns easier to compare, we will rescale both measures so that higher values consistently indicate better access.
+
+We will use **min-max normalization**, a method that transforms values to a common range from 0 to 1 while preserving their relative ordering and proportional differences. The lowest observed value becomes 0, and the highest becomes 1.
+
+For RAAM, we will also reverse the scale by subtracting the normalized cost from 1. This ensures that lower access costs correspond to higher access scores.
+
+We can perform both transformations using the `rescale()` function from the `scales` package.
+
+```{r advanced-access-rescale}
+ilAccess <- ilAccess %>%
+  mutate(
+    sfca_scaled = scales::rescale(sfca_10k),
+    raam_scaled = 1 - scales::rescale(raam_cost)
+  )
+```
+
+For example, if our dataset contained only three tracts with RAAM costs of 1, 2, and 3, their normalized costs would be 0, 0.5, and 1. After reversing the scale, their access scores become 1, 0.5, and 0, respectively. The tract with the lowest original cost receives the highest rescaled access score.
+
+Next, we assign a value of zero to tracts with positive demand but no recorded travel-time connections. This represents the lowest level of access within the limits of our prepared dataset.
+
+```{r advanced-access-assign-comparison-zeros}
+ilAccess <- ilAccess %>%
+  mutate(
+    sfca_scaled = if_else(
+      demand > 0 & !has_trip, 0, sfca_scaled
+    ),
+    raam_scaled = if_else(
+      demand > 0 & !has_trip, 0, raam_scaled
+    )
+  )
+```
+
+The 42 tracts without recorded travel-time connections receive a comparison score of zero for both measures. The six tracts with zero demand retain their missing RAAM values. The original 2SFCA scores and RAAM costs remain unchanged.
+
+::: callout-tip
+## Interpreting rescaled access scores
+
+A rescaled value of 0 represents the lowest level of access in this comparison, while 1 represents the highest observed access. These values are relative to the study area and datasets used in this analysis.
+
+Assigning zero to tracts without recorded travel connections is an analytical choice based on the available data. When working with your own datasets, investigate the reasons for missing values before deciding how to handle them.
+:::
+
+### Compare the Maps
+
+We can now place the two rescaled maps side by side. Both maps use the same color palette, with darker shades of blue indicating better relative access.
+
+We divide each measure into five quantile classes separately. The same shade indicates a similar relative rank, but the score ranges differ between the two legends.
 
 ```{r advanced-access-compare-maps, fig.width = 14, fig.height = 9, warning = FALSE, message = FALSE}
 tmap_mode("plot")
 
+comparisonScale <- tm_scale_intervals(
+  style = "quantile",
+  n = 5,
+  values = "brewer.blues",
+  value.na = "grey85",
+  label.na = "No calculated score"
+)
+
 map2sfca <- tm_shape(ilAccess) +
   tm_polygons(
-    fill = "sfca_10k",
-    fill.scale = tm_scale_intervals(
-      style = "quantile",
-      n = 5,
-      values = "brewer.blues",
-      value.na = "grey85",
-      label.na = "No calculated score"
-    ),
+    fill = "sfca_scaled",
+    fill.scale = comparisonScale,
     fill.legend = tm_legend(
-      title = "2SFCA per 10,000 People\nHigher = Better Access"
+      title = "Rescaled 2SFCA"
     ),
     col = "grey65",
     lwd = 0.2,
@@ -578,16 +676,10 @@ map2sfca <- tm_shape(ilAccess) +
 
 mapRaam <- tm_shape(ilAccess) +
   tm_polygons(
-    fill = "raam_cost",
-    fill.scale = tm_scale_intervals(
-      style = "quantile",
-      n = 5,
-      values = "brewer.oranges",
-      value.na = "grey85",
-      label.na = "No calculated score"
-    ),
+    fill = "raam_scaled",
+    fill.scale = comparisonScale,
     fill.legend = tm_legend(
-      title = "RAAM Access Cost\nLower = Better Access"
+      title = "Rescaled RAAM"
     ),
     col = "grey65",
     lwd = 0.2,
@@ -607,28 +699,36 @@ tmap_arrange(
 )
 ```
 
-We can inspect both measures alongside the tract identifiers.
+Inspect the original and rescaled measures alongside the tract identifiers.
 
 ```{r advanced-access-compare-results}
 ilAccess %>%
   st_drop_geometry() %>%
-  select(GEOID, demand, sfca_10k, raam_cost) %>%
+  select(
+    GEOID,
+    has_trip,
+    sfca_10k,
+    sfca_scaled,
+    raam_cost,
+    raam_scaled
+  ) %>%
   head()
 ```
 
-The scores have different scales and should not be subtracted or compared numerically as if they measured the same quantity. A 2SFCA score of 1 and a RAAM cost of 1 do not have equivalent meanings.
+Although both measures now share a common range and direction, they capture different aspects of spatial access. A rescaled value of 0.8 on one map does not necessarily represent the same level of access as 0.8 on the other.
 
-Our parameter choices also differ. The 2SFCA calculation uses a 30-minute catchment, excluding contributions beyond that threshold. RAAM uses the available travel connections in our prepared table, up to 90 minutes, with `tau = 30` controlling the balance between travel and congestion costs. The maps therefore reflect differences in both methods and settings.
+Our parameter choices also differ. The 2SFCA calculation uses a 30-minute catchment, while RAAM uses available travel connections of up to 90 minutes, with `tau = 30` controlling the balance between travel and congestion costs.
 
 When comparing the maps, consider:
 
-- Which areas have both higher 2SFCA scores and lower RAAM costs?
-- Where do the methods suggest different patterns of access?
-- Which areas have no calculated score for one or both measures?
+- Which areas show relatively high access under both measures?
+- Which areas show relatively low access under both measures?
+- Where do the two methods suggest different patterns of access?
+- How might travel time and competition for resources contribute to these differences?
 
-Differences between the maps do not automatically indicate an error. A tract may have limited supply within the 2SFCA catchment but additional options farther away that contribute to the RAAM calculation. Conversely, proximity to facilities does not necessarily imply low RAAM costs if those facilities face substantial competing demand.
+A tract may have limited supply within the 2SFCA catchment but additional options farther away that contribute to the RAAM calculation. Conversely, proximity to facilities does not necessarily imply favorable access if those facilities face substantial competing demand.
 
-Both measures depend on how we represent supply and demand. Here, household population is a proxy for potential demand, and facility counts represent supply without distinguishing treatment capacity. Travel times connect tracts rather than individual homes and clinic addresses. Restricting the example to Illinois also excludes cross-state connections.
+Both measures depend on how we represent supply and demand. Household population is a proxy for potential demand, and facility counts represent supply without distinguishing treatment capacity. Travel times connect tracts rather than individual homes and clinic addresses. Restricting the example to Illinois also excludes cross-state connections.
 
 These results help us explore geographic patterns of potential access. They do not establish whether residents receive treatment or whether available services meet their needs.
 
@@ -645,7 +745,10 @@ accessResults <- ilAccess %>%
     demand,
     sfca_score,
     sfca_10k,
-    raam_cost
+    raam_cost,
+    has_trip,
+    sfca_scaled,
+    raam_scaled
   )
 
 head(accessResults)
@@ -658,8 +761,11 @@ The output contains the following fields:
 - `sfca_score`: original 2SFCA score using a 30-minute catchment
 - `sfca_10k`: 2SFCA score multiplied by 10,000
 - `raam_cost`: RAAM access cost calculated with `tau = 30`
+- `has_trip`: whether the tract has a recorded trip to an Illinois OTP supply tract
+- `sfca_scaled`: rescaled 2SFCA score
+- `raam_scaled`: reversed and rescaled RAAM score
 
-Higher 2SFCA scores indicate better access, while lower RAAM costs indicate better access. Missing scores remain missing in the exported files.
+Higher values indicate better relative access for both rescaled measures. The original fields retain missing values. For the 42 tracts with positive demand and no recorded trip, we assigned zero only in the comparison fields. Use `has_trip` to distinguish these assigned zeros from calculated zeros.
 
 Save a CSV file for tabular analysis. Use `st_drop_geometry()` to remove the geometry and `row.names = FALSE` to avoid adding an extra row-number column. Setting `na = "NA"` makes missing values explicit.
 
