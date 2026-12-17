@@ -102,6 +102,18 @@ This creates one point for each ZIP Code area while retaining the original attri
 
 These centroids represent geometric centers rather than population centers. For irregularly shaped areas, a centroid may fall outside the area boundary.
 
+::: callout-tip
+## Choosing a Geographic Unit
+
+In this tutorial, we use ZIP Code areas for demonstration and consistency with the previous chapter. However, ZIP Code areas may not always be the most appropriate geographic unit for measuring spatial access.
+
+In rural or less densely populated areas, the geometric centroid of a ZIP Code area may be far from where most residents live. As a result, distances calculated from that centroid may overestimate or underestimate the distances experienced by residents.
+
+Smaller geographic units, such as census tracts, may provide a more detailed representation of local access patterns. Population-weighted centroids can also help account for the uneven distribution of residents within an area.
+
+When selecting a geographic unit for your own analysis, consider your research question, population distribution, and the spatial resolution of your available data.
+:::
+
 We can plot the boundaries and centroids to check their locations. The `st_geometry()` function extracts the geometry from each spatial object so that we can plot it without the attribute data.
 
 ```{r nearest-plot-centroids, warning = FALSE, message = FALSE}
@@ -257,7 +269,30 @@ The nearest clinic by straight-line distance may therefore differ from the neare
 
 Calculating network distance or travel time requires additional routing data or a routing service; converting the straight-line distances from feet to miles does not change the type of distance measured.
 
-Like the buffer-based measures in the previous chapter, nearest distance describes proximity without directly incorporating population demand or treatment capacity. In the Advanced Access Metrics chapter, we will use prepared travel-time data alongside resource supply and population-based demand to explore these additional aspects of access.
+### Exploring Travel-Time Analysis
+
+So far, we have identified the nearest methadone clinic using straight-line distance. We can extend this approach by asking a slightly different question: Which clinic takes the least time to reach?
+
+One way to answer this question is to use a **travel-time matrix**, which contains estimated travel times between origin and destination locations. Each origin represents a starting location, such as a census tract centroid, while each destination may represent an area containing a resource.
+
+For each origin, we can identify the destination with the shortest recorded travel time. We can also count how many resources are reachable within a specified travel-time threshold, such as a 30-minute drive.
+
+When working with network distances and travel times, consider the following:
+
+- **Street network quality:** Missing roads, incorrect connections, and incomplete information about bridges or one-way streets can affect routing results.
+- **Travel mode:** Driving, walking, cycling, and public transportation may produce different travel times and nearest destinations.
+- **Geographic units:** Check that your origin and destination locations are compatible with the geographic units used in the travel-time matrix.
+- **Travel-time limits:** Some pre-calculated matrices include only trips within a specified time or distance limit. Check these limits when interpreting missing connections.
+
+**Additional Resources**
+
+The [Opioid Environment Policy Scan (OEPS)](https://oeps.healthyregions.org/codeResources) provides pre-calculated travel-time matrices and Python notebooks for exploring spatial access.
+
+If you would like to try this approach, explore the [Calculate Travel Time to Nearest Resource](https://drive.google.com/file/d/17ChX_4-EcX3XTjcn6RQOAWeGW_IWGfTf/view?usp=drive_link) notebook. This Google Colab tutorial demonstrates how to calculate travel time to the nearest resource and count resources within a selected travel-time threshold. You can also adapt the workflow using your own resource locations with longitude and latitude coordinates.
+
+For those interested in calculating travel times directly in R, the [`r5r` package](https://ipea.github.io/r5r/) supports routing across multiple transportation modes. Its [travel-time matrix tutorial](https://ipea.github.io/r5r/articles/travel_time_matrix.html) provides an example of generating these matrices in R.
+
+Like the buffer-based measures in the previous chapter, distance or travel time to the nearest resource describes proximity without directly incorporating population demand or treatment capacity. In the Advanced Access Metrics chapter, we will use prepared travel-time data alongside resource supply and population-based demand to explore these additional aspects of access.
 
 ## Save Data
 
